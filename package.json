@@ -36,8 +36,11 @@
     "dsh": ">=0.2.1-rc.2 <0.3.0-0"
   },
   "scripts": {
+    "pretest": "node scripts/refcheck.mjs",
     "test": "node --test test/*.test.js",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "check": "node scripts/refcheck.mjs",
+    "check:update": "node scripts/refcheck.mjs --update"
   },
   "dsh": {
     "bundle": {
@@ -83,5 +86,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
   }
 }

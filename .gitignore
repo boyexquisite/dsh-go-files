@@ -7,3 +7,6 @@ npm-debug.log*
 
 # 图片/视频预览缓存
 assets/preview/
+
+# 本地开发锁文件：devDeps 只有类型检查工具链，版本已在 package.json 钉死，不发版也不复现
+package-lock.json
