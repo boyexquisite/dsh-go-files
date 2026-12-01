@@ -351,3 +351,57 @@ test('an empty folder can be deleted from its page', { skip: SKIP }, async () =>
     rmSync(cache, { recursive: true, force: true })
   }
 })
+
+test('each conversation browses its own workspace', { skip: SKIP }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-plugin-home-'))
+  const botWs = rootOf(mkdtempSync(join(tmpdir(), 'dsh-plugin-bot-')))
+  const realWs = rootOf(mkdtempSync(join(tmpdir(), 'dsh-plugin-real-')))
+  const savedHome = process.env.DSH_HOME
+  const savedRoot = process.env.DSH_WORKSPACE_ROOT
+  const sessionsDir = (path) => `--${path.replace(/^[/\\]+/, '').replace(/[/\\]/g, '-')}--`
+  try {
+    delete process.env.DSH_WORKSPACE_ROOT
+    process.env.DSH_HOME = home
+    mkdirSync(join(home, 'storages'), { recursive: true })
+    mkdirSync(join(botWs, 'botonly'), { recursive: true })
+    mkdirSync(join(realWs, 'realdocs'), { recursive: true })
+    writeFileSync(join(realWs, 'realdocs', 'x.md'), 'x')
+    // sessionIds 留空：走「会话存储目录」那条映射，模拟注册表还没写上这个会话
+    writeFileSync(join(home, 'storages', 'workspace.json'), JSON.stringify({
+      global: { workspaceIds: ['bot', 'real'] },
+      tables: { workspaces: { bot: { path: botWs, sessionIds: [] }, real: { path: realWs, sessionIds: [] } } },
+    }))
+    mkdirSync(join(home, 'sessions', sessionsDir(realWs), 'session-real-1'), { recursive: true })
+    mkdirSync(join(home, 'sessions', sessionsDir(botWs), 'session-bot-1'), { recursive: true })
+
+    const host = makeHost()
+    const plugin = await import('../lib/index.js')
+    plugin.apply(host.ctx, {})   // 不给 root：让插件按对话自己找
+    const caps = { features: ['files'] }
+    const inReal = { sessionId: 'session-real-1' }
+    const inBot = { sessionId: 'session-bot-1' }
+
+    const a = JSON.stringify((await host.view('files', inReal, caps)).view)
+    assert.ok(a.includes('realdocs'), 'real 会话看到自己的目录')
+    assert.ok(!a.includes('botonly'), 'real 会话看不到 bot 工作区')
+    const b = JSON.stringify((await host.view('files', inBot, caps)).view)
+    assert.ok(b.includes('botonly'))
+    assert.ok(!b.includes('realdocs'))
+
+    // 越界：在 bot 会话里点 real 工作区的目录
+    const bad = await host.invoke('files', { surface: 'panel', action: 'enter', scope: inBot, value: { path: 'realdocs' } })
+    assert.equal(bad.effects[0].type, 'toast')
+    // 「全部功能」页签没有 sessionId → 注册表第一个
+    const noScope = JSON.stringify((await host.view('files', {}, caps)).view)
+    assert.ok(noScope.includes('botonly'), '没有会话时退回注册表第一个')
+    assert.deepEqual(host.violations, [])
+  } finally {
+    if (savedHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedHome
+    if (savedRoot === undefined) delete process.env.DSH_WORKSPACE_ROOT
+    else process.env.DSH_WORKSPACE_ROOT = savedRoot
+    rmSync(home, { recursive: true, force: true })
+    rmSync(botWs, { recursive: true, force: true })
+    rmSync(realWs, { recursive: true, force: true })
+  }
+})

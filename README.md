@@ -37,7 +37,7 @@ dsh plugin --profile web remove dsh-go-files
 
 ## 工作区根目录
 
-面板按**当前对话所属的工作区**定根：查 DSH 工作区注册表（`$DSH_HOME/storages/workspace.json`）里 `sessionIds` 命中这个会话、目录还在的那条。查不到（「全部功能」页签没有会话、或会话的工作区被删了）才退回注册表第一个，再退回引擎当前目录；可用环境变量 `DSH_WORKSPACE_ROOT` 或插件配置 `root` 强制指定。
+面板按**当前对话所属的工作区**定根，两条映射：①DSH 工作区注册表（`$DSH_HOME/storages/workspace.json`）里 `sessionIds` 命中这个会话、目录还在的那条；②会话存储目录 `$DSH_HOME/sessions/--<cwd 转义>--/<sessionId>` 存在的那个工作区（注册表只在特定时机落盘，新会话常常还没记进去）。都命中不了（「全部功能」页签没有会话、或会话在注册表外）才退回注册表第一个，再退回引擎当前目录；可用环境变量 `DSH_WORKSPACE_ROOT` 或插件配置 `root` 强制指定。
 
 > 0.3.1 之前只认注册表第一个。内核新建工作区是 `[新id, ...旧id]`，所以伙伴小屋自动建的 DS Bot 工作区（`/root/.dsh/bot/workspace`）会一直排在真实工作区前面，手机上一打开工作区页就是空目录。
 

@@ -284,6 +284,20 @@ test('workspaceRootForSession follows the conversation, not the first workspace'
     // 这个对话属于 real → 用 real，而不是排第一的空 bot 工作区
     assert.equal(workspaceRootForSession('s-2', env, '/nowhere'), real)
     assert.equal(workspaceRootForSession('s-bot', env, '/nowhere'), bot)
+    // 注册表 sessionIds 只是旧快照：新会话只在会话存储目录里
+    const escaped = `--${real.replace(/^[/\\]+/, '').replace(/[/\\]/g, '-')}--`
+    mkdirSync(join(home, 'sessions', escaped, 'session-new-1'), { recursive: true })
+    assert.equal(workspaceRootForSession('session-new-1', env, '/nowhere'), real)
+    // App 万一只传 uuid（不带 session- 前缀）也能对上
+    assert.equal(workspaceRootForSession('new-1', env, '/nowhere'), real)
+    // 会话目录还没建 → 不算命中
+    assert.equal(workspaceRootForSession('99999999-uuid-only', env, '/nowhere'), bot)
+    mkdirSync(join(home, 'sessions', escaped, 'session-99999999-uuid-only'))
+    assert.equal(workspaceRootForSession('session-99999999-uuid-only', env, '/nowhere'), real)
+    assert.equal(workspaceRootForSession('99999999-uuid-only', env, '/nowhere'), real)
+    // 带路径分隔符的会话 id 不许拼进 sessions 路径
+    assert.equal(workspaceRootForSession('../../etc', env, '/nowhere'), bot)
+    assert.equal(workspaceRootForSession('session-real-1/../../x', env, '/nowhere'), bot)
     // 没有 sessionId（「全部功能」页签）→ 退回注册表第一个
     assert.equal(workspaceRootForSession(undefined, env, '/nowhere'), bot)
     assert.equal(workspaceRootForSession('', env, '/nowhere'), bot)

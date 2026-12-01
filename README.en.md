@@ -12,6 +12,6 @@ A native **Workspace** panel for the dsh-go phone app: browse the host's workspa
 dsh plugin --profile web add dsh-go-files
 ```
 
-The workspace root follows the conversation: the plugin looks up the workspace in the DSH registry (`$DSH_HOME/storages/workspace.json`) whose `sessionIds` include this session, and only falls back to the registry's first entry (then the engine cwd) when there is none. Override with the `DSH_WORKSPACE_ROOT` env var or the `root` option. Image/video previews are cached in the plugin's `assets/preview/` (64 files / 7 days) and need `ffmpeg`/`ffprobe` on the host.
+The workspace root follows the conversation, in two steps: the workspace in the DSH registry (`$DSH_HOME/storages/workspace.json`) whose `sessionIds` include this session, then the one whose session store `$DSH_HOME/sessions/--<escaped cwd>--/<sessionId>` exists (the registry is only written at certain moments, so fresh conversations are often missing). It falls back to the registry's first entry, then the engine cwd, only when neither matches. Override with the `DSH_WORKSPACE_ROOT` env var or the `root` option. Image/video previews are cached in the plugin's `assets/preview/` (64 files / 7 days) and need `ffmpeg`/`ffprobe` on the host.
 
 MIT License.
