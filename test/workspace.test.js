@@ -23,6 +23,7 @@ import {
   UPLOAD_DIR,
   moveFile,
   workspaceRoot,
+  workspaceRootForSession,
 } from '../lib/workspace.js'
 
 function tempRoot() {
@@ -256,6 +257,45 @@ test('workspaceRoot prefers env, then the DSH workspace registry', () => {
       tables: { workspaces: { w2: { path: '/definitely/not/here' } } },
     }))
     assert.equal(workspaceRoot(env, '/nowhere'), process.cwd())
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('workspaceRootForSession follows the conversation, not the first workspace', () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-home-'))
+  try {
+    mkdirSync(join(home, 'storages'), { recursive: true })
+    const bot = join(home, 'bot-ws')
+    const real = join(home, 'real-ws')
+    mkdirSync(bot, { recursive: true })
+    mkdirSync(real, { recursive: true })
+    // 内核新建工作区是 [新id, ...旧id]：DS Bot 这种空工作区排第一、真实工作区排第二
+    writeFileSync(join(home, 'storages', 'workspace.json'), JSON.stringify({
+      global: { workspaceIds: ['bot', 'real'] },
+      tables: {
+        workspaces: {
+          bot: { path: bot, sessionIds: ['s-bot'] },
+          real: { path: real, sessionIds: ['s-1', 's-2'] },
+        },
+      },
+    }))
+    const env = { DSH_HOME: home }
+    // 这个对话属于 real → 用 real，而不是排第一的空 bot 工作区
+    assert.equal(workspaceRootForSession('s-2', env, '/nowhere'), real)
+    assert.equal(workspaceRootForSession('s-bot', env, '/nowhere'), bot)
+    // 没有 sessionId（「全部功能」页签）→ 退回注册表第一个
+    assert.equal(workspaceRootForSession(undefined, env, '/nowhere'), bot)
+    assert.equal(workspaceRootForSession('', env, '/nowhere'), bot)
+    // 会话不属于任何工作区 → 退回第一个
+    assert.equal(workspaceRootForSession('s-unknown', env, '/nowhere'), bot)
+    // 环境变量优先
+    assert.equal(workspaceRootForSession('s-2', { ...env, DSH_WORKSPACE_ROOT: '/explicit' }, '/nowhere'), '/explicit')
+    // 命中的工作区目录没了 → 退回第一个
+    rmSync(real, { recursive: true, force: true })
+    assert.equal(workspaceRootForSession('s-2', env, '/nowhere'), bot)
+    // 注册表被删 → 引擎 cwd
+    assert.equal(workspaceRootForSession('s-2', { DSH_HOME: join(home, 'missing') }, '/nowhere'), process.cwd())
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
