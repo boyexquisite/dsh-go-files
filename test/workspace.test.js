@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -384,6 +384,25 @@ test('moveFile renames inside the workspace and never overwrites', () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('move checks the selected identity and copies regular files across volumes', (t) => {
+  const root = tempRoot()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'docs'))
+  const input = join(root, 'draft.txt')
+  const text = 'work in progress\n'.repeat(5000)
+  writeFileSync(input, text)
+  const link = () => { throw Object.assign(new Error('separate volumes'), { code: 'EXDEV' }) }
+  assert.equal(moveFile(root, 'draft.txt', 'docs', { expect: 'expired selection', link }).error, 'changed')
+  assert.equal(readFileSync(input, 'utf8'), text)
+  assert.deepEqual(moveFile(root, 'draft.txt', 'docs', { link }), { name: 'draft.txt', dir: 'docs' })
+  assert.equal(existsSync(input), false)
+  assert.equal(readFileSync(join(root, 'docs/draft.txt'), 'utf8'), text)
+  writeFileSync(input, 'new draft')
+  assert.equal(moveFile(root, 'draft.txt', 'docs', { link }).error, 'exists')
+  assert.equal(readFileSync(input, 'utf8'), 'new draft')
+  assert.equal(readFileSync(join(root, 'docs/draft.txt'), 'utf8'), text)
 })
 
 test('deleteFile / deleteEmptyFolder / moveFile refuse a symlinked parent that leads outside', () => {
