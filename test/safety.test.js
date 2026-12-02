@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/index.js'
@@ -255,6 +255,30 @@ test('a confirmation from before reopening the same path cannot delete the new f
     writeFileSync(join(root, 'b'), 'v2')
     assert.match(panel.actions[id](scope, { value: { confirmed: true } }).toast, /变了/)
     assert.equal(readFileSync(join(root, 'b'), 'utf8'), 'v2')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// ── 2026-12-02 CI 红：inode 号会被复用，改名新文件的 ino 可能和旧的一模一样 ─────────
+// ext4 上 unlink 之后立刻 create，内核会把刚释放的 inode 号给新文件。只比 dev:ino 的
+// 身份校验这时会把「同名新文件」当成同一个对象，旧确认照删 —— 本地 /tmp 是 tmpfs
+// （ino 递增不复用）所以一直绿，CI 的 ext4 上必红。这里用「同 inode、原地改写」把同一
+// 类情况钉住，不依赖文件系统会不会真去复用 ino：文件名还是它，内容已经不是它了。
+test('a confirmed file rewritten in place is not deleted even if the inode is unchanged', () => {
+  const { root, panel } = setup()
+  const scope = { sessionId: 'in-place' }
+  const event = (path) => ({ value: { path } })
+  try {
+    writeFileSync(join(root, 'a'), 'v1')
+    panel.actions.open(scope, event('a'))
+    const id = confirmId(panel.view(scope, {}))
+    const ino = statSync(join(root, 'a')).ino
+    // 同一个路径、同一个 inode（不 unlink），内容和大小都变了。
+    writeFileSync(join(root, 'a'), 'v2-longer')
+    assert.equal(statSync(join(root, 'a')).ino, ino, '这条测试要的是 inode 不变的情形')
+    assert.match(panel.actions[id](scope, { value: { confirmed: true } }).toast, /变了/)
+    assert.equal(readFileSync(join(root, 'a'), 'utf8'), 'v2-longer')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
