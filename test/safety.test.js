@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../lib/index.js'
@@ -9,6 +9,7 @@ import {
   dateFolder,
   deleteEmptyFolder,
   deleteFile,
+  folderIdentity,
   moveFile,
   noPermissionFs,
   relativeOf,
@@ -255,6 +256,28 @@ test('a confirmation from before reopening the same path cannot delete the new f
     writeFileSync(join(root, 'b'), 'v2')
     assert.match(panel.actions[id](scope, { value: { confirmed: true } }).toast, /变了/)
     assert.equal(readFileSync(join(root, 'b'), 'utf8'), 'v2')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// ── 2026-12-02：目录也会被复用 inode，删空目录的确认同样不能只认 ino ───────────────
+test('empty-folder confirmations survive a directory rebuild only as a new object', () => {
+  const root = rootOf(mkdtempSync(join(tmpdir(), 'files-folder-id-')))
+  try {
+    mkdirSync(join(root, 'empty'))
+    const before = folderIdentity(root, 'empty')
+    // dev:ino:birthtime —— 只有两段就说明退化回「只认 inode」了；ext4 上 rmdir + mkdir
+    // 同名目录 200 次全都拿回同一个 ino，那两段挡不住。
+    assert.match(String(before), /^\d+:\d+:\d+$/)
+    rmdirSync(join(root, 'empty'))
+    mkdirSync(join(root, 'empty'))
+    assert.notEqual(folderIdentity(root, 'empty'), before)
+    // 拿旧确认删这个新目录：必须被身份挡住，而不是把用户刚建的目录删掉。
+    assert.equal(deleteEmptyFolder(root, 'empty', { expect: before }).error, 'changed')
+    assert.ok(existsSync(join(root, 'empty')))
+    // 用当前身份才删得掉。
+    assert.deepEqual(deleteEmptyFolder(root, 'empty', { expect: folderIdentity(root, 'empty') }), { name: 'empty' })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
