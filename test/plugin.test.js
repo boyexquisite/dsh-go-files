@@ -56,6 +56,10 @@ function walk(node, out = []) {
   return out
 }
 
+function uploadId(view) {
+  return walk(view).filter((node) => node.type === 'actions').flatMap((node) => node.items || []).find((item) => item.label === '上传文件')?.action
+}
+
 test('manifest parses and the panel is declared in the sidebar', { skip: SKIP }, async () => {
   const root = tempRoot()
   try {
@@ -129,14 +133,18 @@ test('upload asks the app for a file picker only on a real tap', { skip: SKIP },
     const plugin = await import('../lib/index.js')
     plugin.apply(host.ctx, { root })
     const scope = { sessionId: 's3' }
-
+    const button = uploadId((await host.view('files', scope, { features: ['files'] })).view)
+    assert.match(button, /^u[0-9a-f]{32}$/)
     const tapped = await host.invoke('files', {
-      surface: 'panel', action: 'upload', scope, userGesture: true,
+      surface: 'panel', action: button, scope, userGesture: true,
     })
-    assert.deepEqual(tapped.effects, [{ type: 'pickFile', action: 'receive', maxFiles: 4 }])
+    assert.equal(tapped.effects.length, 1)
+    assert.equal(tapped.effects[0].type, 'pickFile')
+    assert.match(tapped.effects[0].action, /^r[0-9a-f]{32}$/)
+    assert.equal(tapped.effects[0].maxFiles, 4)
 
     const background = await host.invoke('files', {
-      surface: 'panel', action: 'upload', scope, userGesture: false,
+      surface: 'panel', action: button, scope, userGesture: false,
     })
     assert.equal(background.effects.length, 0)
   } finally {
@@ -226,9 +234,14 @@ test('upload callback saves the picked files into artifacts/uploads/<date>/', { 
     const plugin = await import('../lib/index.js')
     plugin.apply(host.ctx, { root })
     const scope = { sessionId: 'up1' }
+    const button = uploadId((await host.view('files', scope, { features: ['files'] })).view)
+    const picker = await host.invoke('files', {
+      surface: 'panel', action: button, scope, userGesture: true,
+    })
+    assert.match(picker.effects[0].action, /^r[0-9a-f]{32}$/)
     const result = await host.invoke('files', {
       surface: 'panel',
-      action: 'receive',
+      action: picker.effects[0].action,
       scope,
       value: {
         status: 'selected',
