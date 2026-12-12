@@ -24,12 +24,32 @@ if (!fs.existsSync(tscBin)) {
 }
 
 let raw = ''
+let status = 0
 try {
   raw = execFileSync(tscBin, ['-p', 'tsconfig.check.json'], {
     cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   })
 } catch (err) {
   raw = `${err.stdout || ''}${err.stderr || ''}`
+  status = typeof err.status === 'number' ? err.status : -1
+}
+
+/**
+ * 「tsc 非零退出，却一条诊断都解析不出来」不是「零错误」，是工具本身没跑起来。
+ *
+ * 2026-12-12 审计：以前只看解析结果，`found` 空就等于「没新增」，于是这些情况全都
+ * 静默变绿 —— tsconfig 路径写错（TS5058）、配置里 include 匹配不到任何文件（TS18003）、
+ * 配置 JSON 坏了、tsc 崩了。它们的共同点是：tsc 以非零码退出，但输出是
+ * `error TS5058: …` 这种没有 `文件(行,列):` 前缀的形式，正则会漏掉。
+ * 现在的判据是：进程非零退出 + 零诊断 → 直接 FAIL，并把原始输出贴出来。
+ */
+const diagnostics = [...raw.matchAll(/^(.+?)\((\d+),(\d+)\): error (TS\d+): /gm)].length
+if (status !== 0 && diagnostics === 0) {
+  const tail = raw.trim().split('\n').slice(-12).join('\n')
+  console.error(`tsc 以退出码 ${status} 结束，但没有一条可解析的诊断 —— 这不是「零错误」：`)
+  console.error(tail === '' ? '(tsc 没有任何输出)' : tail)
+  console.error('\nFAIL（检查器本身没跑起来，先修 tsconfig / node_modules）')
+  process.exit(1)
 }
 
 const LINE = /^(.+?)\((\d+),(\d+)\): (error) (TS\d+): (.+)$/

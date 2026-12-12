@@ -40,12 +40,14 @@ function marked(lines, index) {
 }
 
 let problems = 0
+let scanned = 0
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
   .filter((file) => file.endsWith('.js'))
 
 for (const dir of dirs) {
   for (const file of walk(path.join(root, dir))) {
+    scanned += 1
     const lines = fs.readFileSync(file, 'utf8').split('\n')
     lines.forEach((line, i) => {
       if (!/\.ino\b/.test(line)) return
@@ -57,8 +59,20 @@ for (const dir of dirs) {
   }
 }
 
+/**
+ * 扫到 0 个文件 = 这道门什么都没看，不能报 OK。
+ *
+ * 2026-12-12 审计：以前 `lib/` 与 `bin/` 都不在（仓库改了目录名）、或者里面只剩 `.mjs`/`.ts`，
+ * 循环一次都不跑，`problems` 恒为 0，于是打印「OK」退出 0 —— 一道永远绿的门。现在扫到 0
+ * 个文件就 FAIL，让人去更新目录名/扩展名，而不是让它安静地失效。
+ */
+if (scanned === 0) {
+  console.error(`没有扫到任何 .js 文件（找过：${dirs.length === 0 ? '(lib/bin 都不存在)' : dirs.join('、')}）—— 这道门什么都没检查，不算 OK。`)
+  process.exit(1)
+}
+
 if (problems > 0) {
   console.error(`\n${problems} 处裸 inode 比对。inode 号会被复用，见 scripts/check-ino.mjs 文件头的说明。`)
   process.exit(1)
 }
-console.log('inode 身份体检：OK（每个 .ino 都有复合身份或 ino-ok 说明）')
+console.log(`inode 身份体检：OK（扫了 ${scanned} 个文件，每个 .ino 都有复合身份或 ino-ok 说明）`)

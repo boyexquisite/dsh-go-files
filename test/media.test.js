@@ -105,11 +105,16 @@ test('prepareImage copies a small image untouched', { skip: SKIP }, () => {
   }
 })
 
+// 这条测的是「输出被压进 1 MiB / 尺寸预算」，不是时间预算：5000×4000 的解码 + 三级重编码
+// 实测 1.2–2.1 秒（和默认 2.5 秒的 `RUN_TIMEOUT_MS` 只差几百毫秒），机器忙一点就会
+// convert-failed 假红。显式给足时间，断言保持原样。
+const NO_RUSH = { budgetMs: 20_000 }
+
 test('prepareImage re-encodes an oversized image into the budget', { skip: SKIP }, () => {
   const { root, cache } = fixtures()
   try {
     makeImage(root, 'huge.png', 5000, 4000)
-    const result = prepareImage(root, 'huge.png', cache)
+    const result = prepareImage(root, 'huge.png', cache, NO_RUSH)
     assert.equal(result.kind, 'image')
     assert.match(result.asset, /\.jpg$/)
     assert.ok(result.width <= MAX_SIDE && result.height <= MAX_SIDE)
@@ -150,10 +155,15 @@ test('concurrent image conversions use isolated temporary outputs', { skip: SKIP
   const log = join(tools, 'outputs.log')
   const wrapper = join(tools, 'ffmpeg-wrapper.sh')
   try {
-    makeImage(root, 'huge.png', 5000, 4000)
+    // 要的是「超限 → 走重编码」这条路（单边超过 4096 就够），不是压一张 2000 万像素的图：
+    // 4400×1200 只有 5000×4000 的四分之一像素，实测一次转换 ~0.3 秒，稳稳落在
+    // 单次 2.5 秒的 `RUN_TIMEOUT_MS` 内。以前用 5000×4000，机器一忙第一次尝试就会超时，
+    // 预算宽裕时又会重试下一个 box —— 于是这条「数子进程」的用例一会儿红在 convert-failed、
+    // 一会儿红在调用次数变成 4。
+    makeImage(root, 'huge.png', 4400, 1200)
     writeFileSync(wrapper, `#!/bin/sh\nfor last do :; done\nprintf '%s\\n' "$last" >> ${JSON.stringify(log)}\nexec ffmpeg "$@"\n`, { mode: 0o755 })
     const moduleUrl = new URL('../lib/media.js', import.meta.url).href
-    const code = `import { prepareImage } from ${JSON.stringify(moduleUrl)}; const r = prepareImage(process.argv[1], 'huge.png', process.argv[2]); if (r.error) { console.error(r.error); process.exit(2) }`
+    const code = `import { prepareImage } from ${JSON.stringify(moduleUrl)}; const r = prepareImage(process.argv[1], 'huge.png', process.argv[2], { budgetMs: 20000 }); if (r.error) { console.error(r.error); process.exit(2) }`
     const runChild = () => new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ['-e', code, root, cache], { env: { ...process.env, FFMPEG_PATH: wrapper } })
       let stderr = ''
