@@ -246,8 +246,8 @@ test('upload callback saves the picked files into artifacts/uploads/<date>/', { 
       value: {
         status: 'selected',
         files: [
-          { handle: 'ok', name: '/sdcard/DCIM/note.txt' },
-          { handle: 'gone', name: 'bad.txt' },
+          { handle: 'ok', name: '/sdcard/DCIM/note.txt', bytes: 20 },
+          { handle: 'gone', name: 'bad.txt', bytes: 1 },
         ],
       },
     })

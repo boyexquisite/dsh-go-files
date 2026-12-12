@@ -174,7 +174,7 @@ test('a file picker in a stable dynamic workspace saves to the right root', () =
       f.setCwd(f.dash)
       const panel = makePanel()
       const scope = { sessionId: f.id }
-      const event = { value: { status: 'selected', files: [{ handle: 'h', name: 'x.txt' }] } }
+      const event = { value: { status: 'selected', files: [{ handle: 'h', name: 'x.txt', bytes: 8 }] } }
       assert.match(panel.actions.receive(scope, event).toast, /重新选择/)
       const button = uploadId(panel.view(scope, { locale: 'zh-CN', features: ['files'] }))
       const picker = panel.actions[button](scope, {})
@@ -203,7 +203,7 @@ test('a file picker returning after a root change cannot save into the new root'
       const newButton = uploadId(panel.view(scope, { locale: 'zh-CN', features: ['files'] }))
       const newPicker = panel.actions[newButton](scope, {})
       assert.notEqual(newPicker.action, oldPicker.action)
-      const event = { value: { status: 'selected', files: [{ handle: 'h', name: 'x.txt' }] } }
+      const event = { value: { status: 'selected', files: [{ handle: 'h', name: 'x.txt', bytes: 8 }] } }
       assert.match(panel.actions[oldPicker.action](scope, event).toast, /工作区已改变/)
       assert.match(panel.actions[oldPicker.action](scope, event).toast, /工作区已改变/)
       assert.ok(!existsSync(join(f.dash, 'artifacts')) && !existsSync(join(f.nested, 'artifacts')))

@@ -77,7 +77,7 @@ test('missing paths through outside links and upload directory swaps are rejecte
     symlinkSync(outside, join(root, 'escape'))
     assert.equal(resolveInside(root, 'escape/missing'), undefined)
     assert.equal(safeName('a\u0000b\u0001c'), 'abc')
-    const result = savePicked([{ handle: 'h', name: 'x' }], () => {
+    const result = savePicked([{ handle: 'h', name: 'x', bytes: 4 }], () => {
       renameSync(join(root, 'uploads'), join(root, 'old-uploads'))
       symlinkSync(outside, join(root, 'uploads'))
       return Buffer.from('test')
@@ -311,7 +311,7 @@ test('a confirmed file rewritten in place is not deleted even if the inode is un
 test('uploads publish atomically and honour the file-count cap', () => {
   const root = rootOf(mkdtempSync(join(tmpdir(), 'files-upload-atomic-')))
   try {
-    const files = Array.from({ length: 5 }, (_, i) => ({ handle: `h${i}`, name: `f${i}.txt` }))
+    const files = Array.from({ length: 5 }, (_, i) => ({ handle: `h${i}`, name: `f${i}.txt`, bytes: 6 }))
     const result = savePicked(files, (handle) => Buffer.from(`data-${handle}`), { root })
     assert.equal(result.saved.length, 4)
     assert.deepEqual(result.failed.map((file) => file.name), ['f4.txt'])
@@ -368,7 +368,7 @@ test('destructive operations refuse ancestors that other users can write', () =>
     assert.equal(deleteFile(root, 'open/f').error, 'unsafe-parent')
     assert.equal(deleteEmptyFolder(root, 'open/empty').error, 'unsafe-parent')
     assert.equal(moveFile(root, 'src.txt', 'dst-open').error, 'unsafe-parent')
-    const upload = savePicked([{ handle: 'h', name: 'a.txt' }], () => Buffer.from('x'), { root, folder: 'open/day' })
+    const upload = savePicked([{ handle: 'h', name: 'a.txt', bytes: 1 }], () => Buffer.from('x'), { root, folder: 'open/day' })
     assert.equal(upload.error, 'unsafe-parent')
     assert.equal(upload.saved.length, 0)
     assert.ok(existsSync(join(root, 'open', 'f')), '没有动过文件')

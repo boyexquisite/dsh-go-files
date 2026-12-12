@@ -186,9 +186,9 @@ test('savePicked writes into artifacts/uploads/<date>/ and reports results', () 
   const root = tempRoot()
   try {
     const files = [
-      { handle: 'h1', name: '/sdcard/a.txt' },
-      { handle: 'h2', name: 'a.txt' },
-      { handle: 'h3', name: 'bad.txt' },
+      { handle: 'h1', name: '/sdcard/a.txt', bytes: 3 },
+      { handle: 'h2', name: 'a.txt', bytes: 3 },
+      { handle: 'h3', name: 'bad.txt', bytes: 3 },   // 2026-12-12 P2-16：没有 bytes 的文件现在直接 fail closed
     ]
     const data = { h1: Buffer.from('one'), h2: Buffer.from('two') }
     const result = savePicked(files, (handle) => {
@@ -207,11 +207,15 @@ test('savePicked writes into artifacts/uploads/<date>/ and reports results', () 
 test('savePicked refuses empty and non-buffer reads', () => {
   const root = tempRoot()
   try {
-    const result = savePicked([{ handle: 'h', name: 'x' }], () => Buffer.alloc(0), { root })
+    const result = savePicked([{ handle: 'h', name: 'x', bytes: 0 }], () => Buffer.alloc(0), { root })
     assert.equal(result.saved.length, 0)
     assert.equal(result.failed.length, 1)
-    const bad = savePicked([{ handle: 'h', name: 'x' }], () => 'string', { root })
+    const bad = savePicked([{ handle: 'h', name: 'x', bytes: 1 }], () => 'string', { root })
     assert.equal(bad.saved.length, 0)
+    // P2-16：桥接没给大小 → 不做无界读，直接算失败
+    const noSize = savePicked([{ handle: 'h', name: 'x' }], () => Buffer.from('xx'), { root })
+    assert.equal(noSize.saved.length, 0)
+    assert.equal(noSize.failed.length, 1)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -321,7 +325,7 @@ test('savePicked reports a folder it cannot create', () => {
     // artifacts 是个普通文件 → 默认落点 artifacts/uploads/<date>/ 建不出来，整批失败不抛异常
     const blocker = join(root, 'artifacts')
     writeFileSync(blocker, 'not a dir')
-    const result = savePicked([{ handle: 'h', name: 'a.txt' }], () => Buffer.from('x'), { root, now: new Date(2026, 10, 20, 12) })
+    const result = savePicked([{ handle: 'h', name: 'a.txt', bytes: 1 }], () => Buffer.from('x'), { root, now: new Date(2026, 10, 20, 12) })
     assert.equal(result.error, 'mkdir')
     assert.equal(result.saved.length, 0)
     assert.equal(result.failed.length, 1)
@@ -443,7 +447,7 @@ test('savePicked creates artifacts/uploads on demand and still refuses a symlink
   const other = tempRoot()
   const outside = tempRoot()
   try {
-    const result = savePicked([{ handle: 'h', name: 'a.txt' }], () => Buffer.from('x'),
+    const result = savePicked([{ handle: 'h', name: 'a.txt', bytes: 1 }], () => Buffer.from('x'),
       { root, now: new Date(2026, 10, 20, 12) })
     assert.equal(result.error, undefined)
     assert.deepEqual(result.folder, `${UPLOAD_DIR}/2026-11-20`)
@@ -452,7 +456,7 @@ test('savePicked creates artifacts/uploads on demand and still refuses a symlink
 
     // 多一级目录不等于放宽校验：artifacts 换成指向工作区外的符号链接，默认落点整批拒绝
     symlinkSync(outside, join(other, 'artifacts'))
-    const escaped = savePicked([{ handle: 'h', name: 'a.txt' }], () => Buffer.from('x'),
+    const escaped = savePicked([{ handle: 'h', name: 'a.txt', bytes: 1 }], () => Buffer.from('x'),
       { root: other, now: new Date(2026, 10, 20, 12) })
     assert.equal(escaped.error, 'mkdir')
     assert.equal(escaped.saved.length, 0)
@@ -470,7 +474,8 @@ test('savePicked enforces a per-file size cap and stays inside the workspace', (
   try {
     const big = Buffer.alloc(11, 1)
     const result = savePicked(
-      [{ handle: 'a', name: 'big.bin' }, { handle: 'b', name: 'ok.bin' }, { handle: 'c', name: 'declared.bin', size: 999 }],
+      [{ handle: 'a', name: 'big.bin', bytes: 11 }, { handle: 'b', name: 'ok.bin', bytes: 5 },
+        { handle: 'c', name: 'declared.bin', size: 999 }],
       (h) => (h === 'b' ? Buffer.alloc(5, 1) : big),
       { root, maxBytes: 10 },
     )
@@ -479,7 +484,7 @@ test('savePicked enforces a per-file size cap and stays inside the workspace', (
 
     // linked 是指向工作区外的符号链接：整批拒绝，外部目录不被写入
     symlinkSync(outside, join(root, 'linked'))
-    const escaped = savePicked([{ handle: 'a', name: 'x.txt' }], () => Buffer.from('x'), { root, folder: 'linked/day' })
+    const escaped = savePicked([{ handle: 'a', name: 'x.txt', bytes: 1 }], () => Buffer.from('x'), { root, folder: 'linked/day' })
     assert.equal(escaped.error, 'mkdir')
     assert.equal(escaped.saved.length, 0)
     assert.ok(!existsSync(join(outside, 'day')))

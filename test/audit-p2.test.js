@@ -152,3 +152,33 @@ test('listDir 的 label 不带 U+2028/U+2029（真文件名）', () => {
     assert.ok(entry.rel.includes('\u2028') || entry.rel.includes('\u2029'), entry.rel)
   }
 })
+
+// ---------------- 2026-12-12 审计 P2-15 / P2-16 ----------------
+
+test('P2-15：上传半成品只按 `.upload-<uuid>.part` 精确形状隐藏', () => {
+  const root = tempDir('dsh-ws-')
+  // 真半成品（publishFile 的 temp 名：randomUUID 的 36 字符形态）
+  writeFileSync(join(root, '.upload-0f8fad5b-d9cb-469f-a165-70867728950e.part'), 'half')
+  // 用户自己的文件：前缀像，但不是半成品形态 —— 必须能在列表里看到
+  writeFileSync(join(root, '.upload-notes.md'), 'mine')
+  writeFileSync(join(root, '.upload-x.part'), 'also mine')
+  const names = listDir(root, '').entries.map((e) => e.name)
+  assert.deepEqual(names, ['.upload-notes.md', '.upload-x.part'])
+})
+
+test('P2-15：`.git` 目录照样隐藏，`.git` 普通文件（worktree）要列出来', () => {
+  const root = tempDir('dsh-ws-')
+  mkdirSync(join(root, '.git', 'objects'), { recursive: true })
+  writeFileSync(join(root, '.gitdir-ref'), 'x')
+  const withDir = listDir(root, '')
+  assert.deepEqual(withDir.entries.map((e) => e.name), ['.gitdir-ref'])
+
+  // 换成 git worktree 的那种 `.git` 文件
+  const sub = join(root, 'sub-dir')
+  mkdirSync(sub)
+  writeFileSync(join(sub, '.git'), 'gitdir: /elsewhere/.git/worktrees/sub\n')
+  const listing = listDir(root, 'sub-dir')
+  assert.deepEqual(listing.entries.map((e) => e.name), ['.git'])
+  assert.equal(listing.entries[0].dir, false)
+  assert.equal(listing.total, 1)
+})
