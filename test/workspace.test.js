@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -407,6 +407,23 @@ test('move checks the selected identity and copies regular files across volumes'
   assert.equal(moveFile(root, 'draft.txt', 'docs', { link }).error, 'exists')
   assert.equal(readFileSync(input, 'utf8'), 'new draft')
   assert.equal(readFileSync(join(root, 'docs/draft.txt'), 'utf8'), text)
+})
+
+test('move copy branch keeps the source when it is modified after copying and before unlink', (t) => {
+  const root = tempRoot()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'docs'))
+  const input = join(root, 'draft.txt')
+  const dest = join(root, 'docs', 'draft.txt')
+  writeFileSync(input, 'copied version')
+  const link = () => { throw Object.assign(new Error('separate volumes'), { code: 'EXDEV' }) }
+  const result = moveFile(root, 'draft.txt', 'docs', {
+    link,
+    afterCopy: () => appendFileSync(input, '\nlate edit'),
+  })
+  assert.equal(result.error, 'source-changed')
+  assert.equal(readFileSync(input, 'utf8'), 'copied version\nlate edit', '源文件的新内容要保留')
+  assert.equal(existsSync(dest), false, '复制出的旧快照要回滚')
 })
 
 test('deleteFile / deleteEmptyFolder / moveFile refuse a symlinked parent that leads outside', () => {
