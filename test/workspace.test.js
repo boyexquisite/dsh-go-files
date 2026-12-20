@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { appendFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -424,6 +425,36 @@ test('move copy branch keeps the source when it is modified after copying and be
   assert.equal(result.error, 'source-changed')
   assert.equal(readFileSync(input, 'utf8'), 'copied version\nlate edit', '源文件的新内容要保留')
   assert.equal(existsSync(dest), false, '复制出的旧快照要回滚')
+})
+
+test('move copy branch does not delete a concurrently modified destination when source unlink fails', async (t) => {
+  const root = tempRoot()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'docs'))
+  const input = join(root, 'draft.txt')
+  const dest = join(root, 'docs', 'draft.txt')
+  writeFileSync(input, 'copied version')
+  const realUnlink = fs.unlinkSync
+  fs.unlinkSync = (path) => {
+    if (path === input) {
+      appendFileSync(dest, '\nlate dest edit')
+      throw Object.assign(new Error('source is busy'), { code: 'EBUSY' })
+    }
+    return realUnlink(path)
+  }
+  syncBuiltinESMExports()
+  try {
+    const { moveFile: moveWithPatchedUnlink } = await import('../lib/workspace.js?rollback-test=1')
+    const link = () => { throw Object.assign(new Error('separate volumes'), { code: 'EXDEV' }) }
+    const result = moveWithPatchedUnlink(root, 'draft.txt', 'docs', { link })
+    assert.equal(result.error, 'unsupported')
+    assert.equal(readFileSync(input, 'utf8'), 'copied version', '源文件仍在')
+    assert.equal(readFileSync(dest, 'utf8'), 'copied version\nlate dest edit',
+      '目标被并发改写后，失败回滚不能按旧 inode 删掉新内容')
+  } finally {
+    fs.unlinkSync = realUnlink
+    syncBuiltinESMExports()
+  }
 })
 
 test('deleteFile / deleteEmptyFolder / moveFile refuse a symlinked parent that leads outside', () => {
