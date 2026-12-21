@@ -6,16 +6,27 @@ import { join } from 'node:path'
 import { apply } from '../lib/index.js'
 import { sessionsDirName, workspaceRootForSession } from '../lib/workspace.js'
 
-// No '-' in the parent: otherwise the two formats do not cross-collide here.
-function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'filesaudit')))
+// The current encoding escapes '-' and '%' even in the parent. A private
+// TMPDIR such as /tmp/job-123 would prevent the intended legacy collision.
+function fixture(base = tmpdir()) {
+  const parent = realpathSync(base)
+  const root = mkdtempSync(join(/[-%]/.test(parent) ? realpathSync('/tmp') : parent, 'filesaudit'))
+  try {
+    return populate(root)
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true })
+    throw error
+  }
+}
+
+function populate(root) {
   const home = join(root, 'home')
   const dash = join(root, 'w', 'a-b')
   const nested = join(root, 'w', 'a', 'b')
   const other = join(root, 'other')
   const id = 'session-case'
   for (const dir of [dash, nested, other]) mkdirSync(dir, { recursive: true })
-  const legacy = `--${dash.replace(/^\/+/, '').replace(/\//g, '-')}--`
+  const legacy = `--${dash.replace(/^[/\\]+/, '').replace(/[/\\]+/g, '-')}--`
   assert.equal(sessionsDirName(nested), legacy, 'the fixture must exercise a cross-format collision')
   mkdirSync(join(home, 'sessions', legacy, id), { recursive: true })
   mkdirSync(join(home, 'storages', 'session_projcache', 'sessions'), { recursive: true })
@@ -78,6 +89,14 @@ function makePanel() {
   apply({ inject: (_deps, fn) => fn({ dshGo: { panel: (_id, value) => { panel = value }, readPickedFile: () => Buffer.from('uploaded') } }) })
   return panel
 }
+
+test('an escaped temporary parent still produces a cross-format collision', (t) => {
+  const parent = mkdtempSync(join(tmpdir(), 'job-100%'))
+  t.after(() => rmSync(parent, { recursive: true, force: true }))
+  const f = fixture(parent)
+  t.after(() => rmSync(f.root, { recursive: true, force: true }))
+  assert.equal(workspaceRootForSession(f.id, { DSH_HOME: f.home }, f.home, { rejectAmbiguous: true }), null)
+})
 
 test('new and legacy directory hits are compared before choosing a workspace', () => {
   const f = fixture()
