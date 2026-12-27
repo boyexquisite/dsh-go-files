@@ -237,23 +237,25 @@ test('cacheDirOf points inside the plugin assets', () => {
   assert.equal(cacheDirOf('/p'), join('/p', 'assets', 'preview'))
 })
 
+const cacheFile = (i) => String(i).padStart(32, '0') + '.jpg'
+
 test('pruneCache drops expired files and keeps the newest ones', () => {
   const dir = tmp('dsh-prune-')
   try {
     const now = Date.now()
-    writeFileSync(join(dir, 'old.jpg'), 'x')
+    writeFileSync(join(dir, cacheFile(900)), 'x')
     const old = now - CACHE_TTL_MS - 60_000
-    utimesSync(join(dir, 'old.jpg'), old / 1000, old / 1000)
+    utimesSync(join(dir, cacheFile(900)), old / 1000, old / 1000)
     for (let i = 0; i < CACHE_KEEP + 3; i += 1) {
-      const path = join(dir, `f${i}.jpg`)
+      const path = join(dir, cacheFile(i))
       writeFileSync(path, 'x')
       utimesSync(path, (now - i * 1000) / 1000, (now - i * 1000) / 1000)
     }
     pruneCache(dir, now)
     const names = readdirSync(dir)
-    assert.ok(!names.includes('old.jpg'))
+    assert.ok(!names.includes(cacheFile(900)))
     assert.ok(names.length <= CACHE_KEEP)
-    assert.ok(!names.includes(`f${CACHE_KEEP}.jpg`))
+    assert.ok(!names.includes(cacheFile(CACHE_KEEP)))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -263,7 +265,7 @@ test('preparing a preview prunes the cache', { skip: SKIP }, () => {
   const { root, cache } = fixtures()
   try {
     makeImage(root, 'small.png', 32, 32)
-    for (let i = 0; i < CACHE_KEEP + 5; i += 1) writeFileSync(join(cache, `old${i}.jpg`), 'x')
+    for (let i = 0; i < CACHE_KEEP + 5; i += 1) writeFileSync(join(cache, cacheFile(i)), 'x')
     assert.equal(readdirSync(cache).length, CACHE_KEEP + 5)
     prepareImage(root, 'small.png', cache)
     assert.ok(readdirSync(cache).length <= CACHE_KEEP)
@@ -463,4 +465,22 @@ test('fitFilter keeps the aspect for normal boxes and clamps degenerate ones per
   assert.doesNotMatch(fitFilter({ width: 2, height: 4096 }), /force_original_aspect_ratio/)
   const box = fitBox(5000, 500)
   assert.ok(box.width / box.height > 9.5, `fitBox aspect ${box.width / box.height}`)
+})
+
+test('TypeScript and MPEG transport streams share an extension but use distinct previews', { skip: SKIP }, () => {
+  const { root, cache } = fixtures()
+  try {
+    writeFileSync(join(root, 'source.ts'), 'export const size: number = 1')
+    assert.equal(prepareMedia(root, 'source.ts', cache), undefined)
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x120:r=25',
+      '-t', '1', '-c:v', 'mpeg2video', '-f', 'mpegts', join(root, 'clip.TS'),
+    ], { timeout: 20000 })
+    const media = prepareMedia(root, 'clip.TS', cache, NO_RUSH)
+    assert.equal(media?.kind, 'video')
+    assert.ok(existsSync(join(cache, media.poster.slice('asset:preview/'.length))))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(join(cache, '..'), { recursive: true, force: true })
+  }
 })

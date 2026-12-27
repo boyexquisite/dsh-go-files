@@ -311,13 +311,13 @@ test('a confirmed file rewritten in place is not deleted even if the inode is un
 test('uploads publish atomically and honour the file-count cap', () => {
   const root = rootOf(mkdtempSync(join(tmpdir(), 'files-upload-atomic-')))
   try {
-    const files = Array.from({ length: 5 }, (_, i) => ({ handle: `h${i}`, name: `f${i}.txt`, bytes: 6 }))
+    const files = Array.from({ length: 5 }, (_, i) => ({ handle: `h${i}`, name: `f${i}.txt`, bytes: 7 }))
     const result = savePicked(files, (handle) => Buffer.from(`data-${handle}`), { root })
     assert.equal(result.saved.length, 4)
     assert.deepEqual(result.failed.map((file) => file.name), ['f4.txt'])
     const dir = join(root, UPLOAD_DIR, dateFolder())
     const names = readdirSync(dir)
-    assert.deepEqual(names.filter((name) => name.startsWith('.upload-')), [], '不留临时文件')
+    assert.deepEqual(names.filter((name) => name.startsWith('.dsh-go-files-')), [], '不留临时文件')
     assert.equal(readFileSync(join(dir, 'f0.txt'), 'utf8'), 'data-h0')
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -342,11 +342,14 @@ test('folder thumbnails are cached in the session state between views', () => {
     const first = panel.view(scope, V2)
     const firstThumbs = JSON.stringify(first).match(/asset:preview\/[0-9a-f]+\.png/g) ?? []
     assert.equal(firstThumbs.length, 1, 'one thumbnail rendered')
-    // 换个 mtime：缓存键（size+mtime）会变。真去重转就会得到另一个文件名。
+    const repeated = JSON.stringify(panel.view(scope, V2)).match(/asset:preview\/[0-9a-f]+\.png/g) ?? []
+    assert.deepEqual(repeated, firstThumbs, 'unchanged file reuses cached thumbnail')
+    // 文件版本改变后必须失效，不能复用刚才的旧图。
     utimesSync(image, new Date(), new Date(Date.now() + 5000))
     const second = panel.view(scope, V2)
     const secondThumbs = JSON.stringify(second).match(/asset:preview\/[0-9a-f]+\.png/g) ?? []
-    assert.deepEqual(secondThumbs, firstThumbs, 'second view must reuse the cached thumbnail')
+    assert.equal(secondThumbs.length, 1)
+    assert.notDeepEqual(secondThumbs, firstThumbs, 'changed file invalidates cached thumbnail')
   } finally {
     rmSync(root, { recursive: true, force: true })
     rmSync(cache, { recursive: true, force: true })

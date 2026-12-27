@@ -44,18 +44,8 @@ jobs:
             echo "tag commit is not on origin/main; releases must be cut from main" >&2
             exit 1
           fi
-      - name: Check CHANGELOG has a non-empty entry for this version
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          NOTES=$(awk -v version="$VERSION" '
-            $0 == "## " version { capture = 1; next }
-            capture && /^## / { exit }
-            capture { print }
-          ' CHANGELOG.md)
-          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
-            echo "CHANGELOG.md has no non-empty '## $VERSION' section; describe the release before tagging" >&2
-            exit 1
-          fi
+      - name: Verify market entry and release notes
+        run: node scripts/release-notes.mjs > "$RUNNER_TEMP/dsh-go-files-notes.md"
       - name: Require NPM_TOKEN (fail fast)
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -64,6 +54,8 @@ jobs:
             echo "::error title=NPM_TOKEN missing::Repository secret NPM_TOKEN is not configured; refusing to run the release job when npm publish is impossible." >&2
             exit 1
           fi
+      - name: Install devDependencies for pretest
+        run: npm install --include=dev --no-audit --no-fund
       - name: Test
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
@@ -109,11 +101,7 @@ jobs:
             echo
             echo "### 更新日志 / Changelog"
             echo
-            awk -v version="$VERSION" '
-              $0 == "## " version { capture = 1; next }
-              capture && /^## / { exit }
-              capture { print }
-            ' CHANGELOG.md
+            cat "$RUNNER_TEMP/dsh-go-files-notes.md"
             echo
             echo "### Install / 安装"
             echo '```sh'

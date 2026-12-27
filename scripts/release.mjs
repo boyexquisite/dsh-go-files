@@ -14,11 +14,13 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { releaseNotes } from './release-notes.mjs'
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const BRANCH = /^[A-Za-z0-9._/-]+$/
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const pkgPath = join(repoRoot, 'package.json')
+const marketPath = join(repoRoot, 'docs/market-entry.json')
 const changelogPath = join(repoRoot, 'CHANGELOG.md')
 
 function fail(message) {
@@ -30,7 +32,7 @@ const usage = `usage: node scripts/release.mjs <major.minor.patch> [--branch <na
 
 Runs only on the expected branch (default: main) from a clean worktree, refuses
 downgrades, existing tags and a version with no CHANGELOG section, then bumps
-package.json, commits, tags and pushes branch + tag atomically.
+package.json and docs/market-entry.json, commits, tags and pushes branch + tag atomically.
 
   --branch <name>  branch the release must run on (default: main)
   --dry-run        run every preflight check and print the plan; change nothing
@@ -133,21 +135,13 @@ const order = nextParts[0] - previousParts[0] || nextParts[1] - previousParts[1]
 if (order === 0) fail(`package.json is already at ${version}`)
 if (order < 0) fail(`refusing to downgrade: ${previous} → ${version} (new version must be higher)`)
 
-let changelog
+let market
 try {
-  changelog = readFileSync(changelogPath, 'utf8')
-} catch {
-  fail('CHANGELOG.md is missing; add a "## <version>" section before releasing')
-}
-const changelogLines = changelog.split(/\r?\n/)
-const heading = changelogLines.findIndex((line) => line.trim() === `## ${version}`)
-if (heading === -1) fail(`CHANGELOG.md has no "## ${version}" section; add it before releasing`)
-let sectionEnd = changelogLines.length
-for (let i = heading + 1; i < changelogLines.length; i += 1) {
-  if (/^##\s/.test(changelogLines[i])) { sectionEnd = i; break }
-}
-if (changelogLines.slice(heading + 1, sectionEnd).join('\n').trim() === '') {
-  fail(`CHANGELOG.md section "## ${version}" is empty; describe the release before releasing`)
+  market = JSON.parse(readFileSync(marketPath, 'utf8'))
+  if (market.name !== pkg.name) fail('Market entry name does not match package.json')
+  releaseNotes(readFileSync(changelogPath, 'utf8'), version)
+} catch (error) {
+  fail(error.message)
 }
 
 const localTag = git(['tag', '--list', `v${version}`]).trim()
@@ -173,6 +167,7 @@ if (dryRun) {
   console.log(`[dry-run] repository: ${repoRoot}`)
   console.log(`[dry-run] branch:     ${branch} (clean)`)
   console.log(`[dry-run] version:    ${previous} → ${version} (CHANGELOG "## ${version}" present)`)
+  console.log(`[dry-run] would update package.json and docs/market-entry.json`)
   console.log(`[dry-run] would commit: "Release ${version}"`)
   console.log(`[dry-run] would tag:    v${version}`)
   console.log(`[dry-run] would run:    git ${pushArgs.join(' ')}`)
@@ -187,7 +182,9 @@ try {
   pkg.version = version
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n')
   written = true
-  gitRun(['add', 'package.json'])
+  market.version = version
+  writeFileSync(marketPath, JSON.stringify(market, null, 2) + '\n')
+  gitRun(['add', 'package.json', 'docs/market-entry.json'])
   gitRun(['commit', '-m', `Release ${version}`])
   committed = true
   gitRun(['tag', '-a', `v${version}`, '-m', `dsh-go-files ${version}`])
@@ -196,9 +193,9 @@ try {
   gitRun(pushArgs)
 } catch (error) {
   console.error(`\nrelease failed: ${error.message}`)
-  console.error('\nThe remote was NOT changed (the push is atomic). To undo the local steps:')
-  if (committed) console.error(`  git reset --hard HEAD~1        # drop the local "Release ${version}" commit (version bump only)`)
-  else if (written) console.error('  git restore package.json       # undo the local version bump')
+  console.error('\nCheck the remote refs before undoing local steps. A lost response can leave push status unknown.')
+  if (committed) console.error(`  git reset --keep HEAD~1        # drop the local "Release ${version}" commit (version bump only)`)
+  else if (written) console.error('  git restore --staged --worktree package.json docs/market-entry.json   # undo the local version bump')
   if (tagged) console.error(`  git tag -d v${version}`)
   console.error('Then fix the reported problem and run the script again.')
   process.exit(1)

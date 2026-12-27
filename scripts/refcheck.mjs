@@ -26,7 +26,8 @@ if (!fs.existsSync(tscBin)) {
 let raw = ''
 let status = 0
 try {
-  raw = execFileSync(tscBin, ['-p', 'tsconfig.check.json'], {
+  // 固定机器可读输出。部分终端和 CI 即使 stdout 是管道也会启用彩色诊断。
+  raw = execFileSync(tscBin, ['-p', 'tsconfig.check.json', '--pretty', 'false'], {
     cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   })
 } catch (err) {

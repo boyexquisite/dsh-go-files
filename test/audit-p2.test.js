@@ -5,7 +5,7 @@
 // P2-2：文件名里的 U+2028/U+2029（行/段分隔符）原样进原生列表标题，能伪造第二行。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -20,7 +20,11 @@ import {
 } from '../lib/workspace.js'
 import { displayName } from '../lib/view.js'
 
-const tempDir = (prefix) => realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+const tempDir = (prefix) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+  test.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
 
 // ---------------- P2-1：目录名转义 ----------------
 
@@ -155,15 +159,15 @@ test('listDir 的 label 不带 U+2028/U+2029（真文件名）', () => {
 
 // ---------------- 2026-12-12 审计 P2-15 / P2-16 ----------------
 
-test('P2-15：上传半成品只按 `.upload-<uuid>.part` 精确形状隐藏', () => {
+test('P2-15：无论新旧临时名，归属不明都不隐藏、不清理', () => {
   const root = tempDir('dsh-ws-')
-  // 真半成品（publishFile 的 temp 名：randomUUID 的 36 字符形态）
+  writeFileSync(join(root, '.dsh-go-files-0f8fad5b-d9cb-469f-a165-70867728950e.part'), 'temp')
   writeFileSync(join(root, '.upload-0f8fad5b-d9cb-469f-a165-70867728950e.part'), 'half')
   // 用户自己的文件：前缀像，但不是半成品形态 —— 必须能在列表里看到
   writeFileSync(join(root, '.upload-notes.md'), 'mine')
   writeFileSync(join(root, '.upload-x.part'), 'also mine')
   const names = listDir(root, '').entries.map((e) => e.name)
-  assert.deepEqual(names, ['.upload-notes.md', '.upload-x.part'])
+  assert.deepEqual(names.sort(), ['.dsh-go-files-0f8fad5b-d9cb-469f-a165-70867728950e.part', '.upload-0f8fad5b-d9cb-469f-a165-70867728950e.part', '.upload-notes.md', '.upload-x.part'])
 })
 
 test('P2-15：`.git` 目录照样隐藏，`.git` 普通文件（worktree）要列出来', () => {

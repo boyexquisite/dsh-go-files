@@ -39,10 +39,10 @@ function fixture(files = {}) {
   return dir
 }
 
-function run(dir, script, args = []) {
+function run(dir, script, args = [], env = process.env) {
   try {
     const out = execFileSync(process.execPath, [join(dir, 'scripts', script), ...args], {
-      cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     })
     return { status: 0, out }
   } catch (err) {
@@ -88,7 +88,7 @@ test('refcheck still reports real diagnostics the normal way', { skip: SKIP }, (
     'lib/bad.js': 'export const a = notDefinedAnywhere()\n',
   })
   try {
-    const result = run(bad, 'refcheck.mjs')
+    const result = run(bad, 'refcheck.mjs', [], { ...process.env, FORCE_COLOR: '1' })
     assert.equal(result.status, 1, result.out)
     assert.match(result.out, /新增 1 条/)
     assert.match(result.out, /TS2304/)

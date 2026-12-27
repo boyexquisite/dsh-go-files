@@ -149,8 +149,7 @@ test('safeName never yields a path or a C0 control character (property)', () => 
     const name = safeName(raw)
     assert.ok(name.length > 0)
     assert.equal(/[/\\]/.test(name), false, JSON.stringify(name))
-    // safeName 只清 C0（双向控制符会留在磁盘名字里，是有意的：那是真文件名的一部分，
-    // 由展示层 safeLabel 去掉），所以这里只钉「不许有路径分隔符和 C0」。
+    assert.equal(INVISIBLE.test(name), false, JSON.stringify(name))
     assert.equal(/[\u0000-\u001f\u007f]/.test(name), false, JSON.stringify(name))
     assert.ok([...name].length <= 100)
     assert.notEqual(name, '.')
@@ -323,7 +322,7 @@ test('a listing that fits the 32 KiB budget keeps every entry', () => {
   }
 })
 
-test('an over-budget view compresses before dropping, and says what it hid', () => {
+test('deep-path galleries keep all 24 file actions alongside 26 list actions', () => {
   const root = tmp('prop-budget-compress-')
   try {
     // 约 1 KiB 的相对路径（args 仍然合法）+ 24 张图 + 26 个长标题文件：压缩标题后能放下。
@@ -336,9 +335,10 @@ test('an over-budget view compresses before dropping, and says what it hid', () 
     assert.ok(bytes(view) <= PANEL_LIMIT, `view ${bytes(view)} bytes`)
     assert.equal(listOf(view).items.length, 26, 'compression must not drop entries')
     const gallery = view.children.find((child) => child.type === 'gallery')
-    assert.ok(gallery, 'pictures stay visible; only their per-file action goes away')
+    assert.ok(gallery, 'pictures and their actions stay visible')
     assert.equal(gallery.items.length, 24)
-    assert.equal(gallery.items.every((item) => item.action === undefined), true)
+    assert.ok(gallery.items.every((item) => item.action.id === 'open' && item.action.args.ref))
+    assert.equal(new Set(gallery.items.map((item) => item.action.args.ref)).size, 24)
     assert.equal(texts(view).some((text) => text.includes('面板体积上限')), false)
     assert.ok(argsOk(view))
   } finally {
@@ -346,22 +346,19 @@ test('an over-budget view compresses before dropping, and says what it hid', () 
   }
 })
 
-test('a view that cannot fit even after compressing drops entries and says how many', () => {
+test('a page of 50 long paths fits without dropping any entries', () => {
   const root = tmp('prop-budget-drop-')
   try {
-    // 每条相对路径约 970 B（仍在 args 的 1 KiB 内），50 条一起 ≈ 50 KiB：只能丢，
-    // 但必须写明丢了多少。
+    // 直接重复完整路径约 50 KiB，短引用能保留每个入口。
     const deep = Array.from({ length: 4 }, () => '目录'.repeat(40)).join('/')
     mkdirSync(join(root, deep), { recursive: true })
     for (let i = 0; i < 50; i += 1) writeFileSync(join(root, deep, `文件${i}.txt`), 'x')
     const view = panelView({ dir: deep }, root, V2, join(root, '.c'))
     assert.ok(bytes(view) <= PANEL_LIMIT, `view ${bytes(view)} bytes`)
     const items = listOf(view)?.items ?? []
-    assert.ok(items.length > 0 && items.length < 50, `kept ${items.length}`)
-    const note = texts(view).find((text) => /还有 \d+ 项没有显示（面板体积上限）/.test(text))
-    assert.ok(note, `drop note missing: ${JSON.stringify(texts(view))}`)
-    const shown = Number(note.match(/还有 (\d+) 项/)[1])
-    assert.equal(items.length + shown, 50, 'every dropped entry has to be accounted for')
+    assert.equal(items.length, 50)
+    assert.equal(new Set(items.map((item) => item.action.args.ref)).size, 50)
+    assert.ok(texts(view).every((text) => !text.includes('没有显示')))
     assert.ok(hasActions(view), 'the way out must survive')
     assert.ok(argsOk(view))
   } finally {
@@ -369,7 +366,7 @@ test('a view that cannot fit even after compressing drops entries and says how m
   }
 })
 
-test('paths longer than the 1 KiB action limit stay listed but are not tappable', () => {
+test('paths longer than 1 KiB have short action arguments for both browse and move', () => {
   const root = tmp('prop-budget-args-')
   try {
     // 5 × 240 B 的目录 ≈ 1.2 KiB：超过 action.args 的 1 KiB，但没超过 32 KiB 视图上限。
@@ -380,15 +377,15 @@ test('paths longer than the 1 KiB action limit stay listed but are not tappable'
 
     const browse = browseView({ dir: deep }, root, V2, join(root, '.c'))
     assert.equal(listOf(browse).items.length, 5, 'long paths must still be listed')
-    assert.equal(listOf(browse).items.every((item) => item.action === undefined), true)
-    assert.ok(texts(browse).some((text) => text.includes('超过 1 KiB')))
+    assert.ok(listOf(browse).items.every((item) => item.action.args.ref))
+    assert.ok(argsOk(browse))
     assert.ok(hasActions(browse), 'up / refresh must survive')
 
     const move = moveView({ mode: 'move', file: 'x.txt', moveDir: deep }, root, V2)
     const rows = listOf(move).items.filter((item) => item.icon === 'folder')
     assert.equal(rows.length, 3)
-    assert.equal(rows.every((item) => item.action === undefined), true)
-    assert.ok(texts(move).some((text) => text.includes('超过 1 KiB')))
+    assert.ok(rows.every((item) => item.action.args.ref))
+    assert.ok(argsOk(move))
     assert.ok(hasActions(move), 'move here / up / cancel must survive')
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -414,7 +411,7 @@ for (const dir of KITS) {
 }
 const SKIP_KIT = checkView === undefined ? 'dsh-go-plugin 工具包不在本机' : false
 
-test('compressed and truncated views still parse as panels', { skip: SKIP_KIT }, () => {
+test('views with short path references parse as panels', { skip: SKIP_KIT }, () => {
   const root = tmp('prop-parse-')
   try {
     const deep = Array.from({ length: 5 }, () => '目录'.repeat(40)).join('/') // > 1 KiB 的相对路径
@@ -456,7 +453,7 @@ test('prepareImage can defer pruning, and a thumbnail batch prunes once at the e
   const cache = join(tmp('prop-prune-cache-'), 'preview')
   try {
     mkdirSync(cache, { recursive: true })
-    for (let i = 0; i < CACHE_KEEP + 5; i += 1) writeFileSync(join(cache, `old${i}.jpg`), 'x')
+    for (let i = 0; i < CACHE_KEEP + 5; i += 1) writeFileSync(join(cache, String(i).padStart(24, '0') + '.jpg'), 'x')
     writeFileSync(join(root, 'p.png'), Buffer.from(PNG_1PX, 'base64'))
     // 单张图明确要求「先别裁」：新图照常写进缓存，但超额的旧图没人清（批量入口靠这个
     // 把整目录扫描推迟到批次末尾）
@@ -468,7 +465,7 @@ test('prepareImage can defer pruning, and a thumbnail batch prunes once at the e
     assert.equal(items.length, 1)
     assert.ok(readdirSync(cache).length <= CACHE_KEEP, `cache ${readdirSync(cache).length}`)
     // 默认（单张调用）仍然当场裁
-    for (let i = 0; i < CACHE_KEEP + 5; i += 1) writeFileSync(join(cache, `again${i}.jpg`), 'x')
+    for (let i = 0; i < CACHE_KEEP + 5; i += 1) writeFileSync(join(cache, String(i).padStart(32, '0') + '.jpg'), 'x')
     assert.equal(prepareImage(root, 'p.png', cache, { skipProbe: true }).error, undefined)
     assert.ok(readdirSync(cache).length <= CACHE_KEEP, 'single call still prunes')
   } finally {

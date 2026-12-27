@@ -1,18 +1,22 @@
 // 2026-12-18 审计 P3-3 / P3-4 回归。
-// P3-3：崩溃留下的 .upload-<uuid>.part 按年龄清理（只删精确形状的普通文件）。
+// P3-3：仅凭名字和时间无法判断文件归属。
 // P3-4：imageHeaderDims 打开不跟随软链，并复核 stat→open 身份。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { listDir, UPLOAD_TEMP_TTL_MS } from '../lib/workspace.js'
+import { listDir } from '../lib/workspace.js'
 import { imageHeaderDims } from '../lib/media.js'
 
-const tempDir = (prefix) => realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+const tempDir = (prefix) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+  test.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
 
-test('P3-3：过期的上传半成品会被清理，未过期/用户文件/软链不动', () => {
+test('P3-3：浏览只读，旧临时名、未过期文件和用户文件全部保留', () => {
   const root = tempDir('dsh-files-p3-')
   const old = join(root, '.upload-0f8fad5b-d9cb-469f-a165-70867728950e.part')
   const fresh = join(root, '.upload-11111111-2222-3333-4444-555555555555.part')
@@ -20,10 +24,10 @@ test('P3-3：过期的上传半成品会被清理，未过期/用户文件/软�
   writeFileSync(old, 'old half')
   writeFileSync(fresh, 'fresh half')
   writeFileSync(mine, 'mine')
-  const past = new Date(Date.now() - UPLOAD_TEMP_TTL_MS - 60000)
+  const past = new Date(Date.now() - 25 * 3600000)
   utimesSync(old, past, past)
   listDir(root, '')
-  assert.equal(existsSync(old), false, '过期半成品应被清理')
+  assert.equal(existsSync(old), true, '不得根据过期时间删除已有文件')
   assert.equal(existsSync(fresh), true, '未过期半成品保留')
   assert.equal(existsSync(mine), true, '用户自己的文件不能删')
 })
