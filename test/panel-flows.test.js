@@ -4,14 +4,15 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dateFolder, sessionsDirName } from '../lib/workspace.js'
-import { button, confirm, fixture, items, MODERN, PNG } from './panel-fixture.js'
+import { button, confirm, fixture, FULL, items, MODERN, PNG } from './panel-fixture.js'
 
 for (const surface of ['session.tab', 'chat.panel', 'features']) {
-  for (const modern of [false, true]) {
+  for (const [version, profile] of [['v1', {}], ['v2', MODERN], ['compact', FULL]]) {
     for (const locale of ['zh-CN', 'en-US']) {
-      test(`rendered controls: ${surface} / ${modern ? 'v2' : 'v1'} / ${locale}`, (t) => {
+      test(`rendered controls: ${surface} / ${version} / ${locale}`, (t) => {
         const lang = (zh, en) => locale === 'zh-CN' ? zh : en
-        const caps = modern ? { ...MODERN, locale } : { locale }
+        const caps = { ...profile, locale }
+        const modern = version !== 'v1'
         const scope = surface === 'features' ? {} : { sessionId: 'review' }
         const setup = ({ root, mkdir }) => {
           const home = mkdir('dsh')

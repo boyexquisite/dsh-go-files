@@ -57,8 +57,8 @@ test('browse view lists folders then files with actions', () => {
     assert.equal(list.items[0].action.id, 'enter')
     assert.equal(list.items[1].action.id, 'open')
     const actions = nodes.find((n) => n.type === 'actions')
-    assert.deepEqual(actions.items.map((i) => i.action), ['up', 'refresh', 'upload'])
-    assert.equal(actions.items.at(-1).icon, 'downloads')
+    assert.deepEqual(actions.items.map((i) => i.action), ['refresh', 'upload'])
+    assert.equal(actions.items.at(-1).icon, 'add')
     assert.doesNotThrow(() => JSON.stringify(view))
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -71,7 +71,7 @@ test('browse view hides upload and warns when the app cannot pick files', () => 
     const view = browseView({ dir: '' }, root, caps({ features: [] }))
     const nodes = walk(view)
     const actions = nodes.find((n) => n.type === 'actions')
-    assert.deepEqual(actions.items.map((i) => i.action), ['up', 'refresh'])
+    assert.deepEqual(actions.items.map((i) => i.action), ['refresh'])
     const callout = nodes.find((n) => n.type === 'callout')
     assert.ok(callout.text.includes('不支持'))
   } finally {
@@ -126,8 +126,8 @@ test('file view shows a code block, size and copy actions', () => {
     const code = nodes.find((n) => n.type === 'codeBlock')
     assert.equal(code.code, '# hi')
     assert.equal(code.language, 'markdown')
-    const actions = nodes.find((n) => n.type === 'actions')
-    assert.deepEqual(actions.items.map((i) => i.action), ['back', 'move', 'copyPath', 'copyText'])
+    const groups = nodes.filter((n) => n.type === 'actions')
+    assert.deepEqual(groups.map((row) => row.items.map((i) => i.action)), [['back', 'refresh'], ['copyPath', 'copyText'], ['move']])
     assert.ok(nodes.some((n) => n.type === 'confirm' && n.id === 'deleteFile'))
     const kv = nodes.find((n) => n.type === 'keyValue')
     assert.equal(kv.items[0][0], '大小')
@@ -142,8 +142,8 @@ test('file view explains binary files without a code block', () => {
     const nodes = walk(fileView({ dir: '', file: 'pic.png' }, root, caps()))
     assert.ok(nodes.some((n) => n.type === 'callout'))
     assert.ok(!nodes.some((n) => n.type === 'codeBlock'))
-    const actions = nodes.find((n) => n.type === 'actions')
-    assert.deepEqual(actions.items.map((i) => i.action), ['back', 'move', 'copyPath'])
+    const groups = nodes.filter((n) => n.type === 'actions')
+    assert.deepEqual(groups.map((row) => row.items.map((i) => i.action)), [['back', 'refresh'], ['copyPath', 'move']])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -177,7 +177,7 @@ test('English locale switches the labels', () => {
     const view = browseView({ dir: '' }, root, caps({ locale: 'en-US' }))
     const nodes = walk(view)
     const actions = nodes.find((n) => n.type === 'actions')
-    assert.deepEqual(actions.items.map((i) => i.label), ['Up', 'Refresh', 'Upload'])
+    assert.deepEqual(actions.items.map((i) => i.label), ['Refresh', 'Upload'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -223,15 +223,15 @@ test('old apps still get a plain inline image', () => {
   }
 })
 
-test('file headers stay small and only show the folder', () => {
+test('file headers wrap the whole name and keep its parent separate', () => {
   const root = tempRoot()
   try {
     const longName = 'Screenshot_2026-11-20-17-23-27-65_a26f39edaa70fc7297c941fb49e14188.jpg'
     const nodes = walk(fileView({ dir: 'uploads/2026-11-20', file: `uploads/2026-11-20/${longName}` }, root, caps()))
     const header = nodes.find((n) => n.type === 'text' && String(n.text).startsWith('Screenshot_'))
     assert.ok(header)
-    assert.ok(String(header.text).length <= 45)
-    assert.ok(String(header.text).includes('…'))
+    assert.equal(header.text, longName)
+    assert.equal(header.style.maxLines, undefined)
     assert.equal(header.style.size, 'body')
     assert.ok(nodes.some((n) => n.type === 'text' && n.text === 'uploads/2026-11-20'))
   } finally {
@@ -401,8 +401,12 @@ test('move view lists folders and offers move/cancel', () => {
     assert.ok(titles.includes('target') && titles.includes('docs'))
     assert.deepEqual(list.items.find((i) => i.title === 'docs').action, { id: 'enterMove', args: { path: 'docs' } })
     const actions = nodes.find((n) => n.type === 'actions')
-    assert.deepEqual(actions.items.map((i) => i.action), ['moveHere', 'upMove', 'cancelMove'])
+    assert.deepEqual(actions.items.map((i) => i.action), ['moveHere', 'cancelMove'])
     assert.ok(nodes.some((n) => n.type === 'text' && String(n.text).includes('note.md')))
+    const nested = walk(moveView({ mode: 'move', file: 'docs/note.md', moveDir: 'target' }, root, caps()))
+    const rows = nested.filter((n) => n.type === 'actions')
+    assert.ok(rows.every((n) => n.items.length <= 2))
+    assert.deepEqual(rows.flatMap((n) => n.items.map((i) => i.action)).sort(), ['cancelMove', 'moveHere', 'upMove'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { dateFolder, rootOf, UPLOAD_DIR } from '../lib/workspace.js'
 
@@ -56,8 +56,16 @@ function walk(node, out = []) {
   return out
 }
 
+// 折叠菜单和文件列表都可使用原生 list，只有文件项携带 path/ref。
+function fileRows(view) {
+  return walk(view).filter((node) => node.type === 'list').flatMap((node) => node.items)
+    .filter((item) => item.action?.args?.path || item.action?.args?.ref)
+}
+
 function uploadId(view) {
-  return walk(view).filter((node) => node.type === 'actions').flatMap((node) => node.items || []).find((item) => item.label === '上传文件')?.action
+  const item = walk(view).flatMap((node) => node.items ?? [])
+    .find((it) => it.label === '上传文件' || (it.title === '上传文件' && !it.action?.args))
+  return item?.action?.id ?? item?.action
 }
 
 test('manifest parses and the panel is declared in the sidebar', { skip: SKIP }, async () => {
@@ -97,7 +105,9 @@ test('panel browses into a folder and back', { skip: SKIP }, async () => {
 
     await host.invoke('files', { surface: 'panel', action: 'up', scope })
     const back = await host.view('files', scope, caps)
-    assert.ok(walk(back.view).some((n) => n.type === 'text' && n.text === '/'))
+    const texts = walk(back.view).filter((n) => n.type === 'text').map((n) => n.text)
+    assert.ok(texts.includes(basename(root)))
+    assert.ok(texts.includes(root))
     assert.deepEqual(host.violations, [])
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -112,15 +122,20 @@ test('opening a file previews it and back returns to the folder', { skip: SKIP }
     plugin.apply(host.ctx, { root })
     const caps = { features: ['files'] }
     const scope = { sessionId: 's2' }
-
-    await host.invoke('files', { surface: 'panel', action: 'open', scope, value: { path: 'docs/note.md' } })
+    const enter = async (title) => {
+      const rows = fileRows((await host.view('files', scope, caps)).view)
+      const { action } = rows.find((row) => row.title === title)
+      await host.invoke('files', { surface: 'panel', action: action.id, scope, value: action.args })
+    }
+    await enter('docs')
+    await enter('note.md')
     const preview = await host.view('files', scope, caps)
     const code = walk(preview.view).find((n) => n.type === 'codeBlock')
     assert.equal(code.code, '# hi')
 
     await host.invoke('files', { surface: 'panel', action: 'back', scope })
     const browsing = await host.view('files', scope, caps)
-    assert.ok(walk(browsing.view).some((n) => n.type === 'list'))
+    assert.ok(fileRows(browsing.view).some((item) => item.title === 'note.md'))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -200,9 +215,9 @@ test('opening an image prepares an asset the app can draw', { skip: SKIP }, asyn
     const browse = await host.view('files', scope, { features: ['files'] })
     const browseNodes = walk(browse.view)
     assert.ok(browseNodes.some((n) => n.type === 'gallery'), 'thumbnail gallery at folder level')
-    const browseList = browseNodes.find((n) => n.type === 'list')
-    assert.ok(browseList)
-    assert.ok(!browseList.items.some((i) => i.title === 'pic.png'))
+    const browseList = fileRows(browse.view)
+    assert.ok(browseList.length > 0)
+    assert.ok(!browseList.some((i) => i.title === 'pic.png'))
 
     const opened = await host.invoke('files', { surface: 'panel', action: 'open', scope, value: { path: 'pic.png' } })
     assert.deepEqual(opened.effects, [{ type: 'refresh', id: 'files' }])
@@ -256,9 +271,9 @@ test('upload callback saves the picked files into artifacts/uploads/<date>/', { 
     assert.ok(result.effects.some((e) => e.type === 'refresh'))
 
     const folder = `${UPLOAD_DIR}/${dateFolder()}`
-    const nodes = walk((await host.view('files', scope, { features: ['files'] })).view)
-    const list = nodes.find((n) => n.type === 'list')
-    assert.deepEqual(list.items.map((i) => i.title), ['note.txt'])
+    const uploaded = (await host.view('files', scope, { features: ['files'] })).view
+    const nodes = walk(uploaded)
+    assert.deepEqual(fileRows(uploaded).map((i) => i.title), ['note.txt'])
     // 面板自动进了刚上传的目录；路径是 artifacts/uploads/<date>，不再是根 uploads/
     assert.ok(nodes.some((n) => n.type === 'text' && n.text === folder))
 
@@ -285,9 +300,7 @@ test('files can be moved into another folder from the panel', { skip: SKIP }, as
     const start = await host.invoke('files', { surface: 'panel', action: 'move', scope })
     assert.deepEqual(start.effects, [{ type: 'refresh', id: 'files' }])
     const picking = await host.view('files', scope, { features: ['files'] })
-    const pickNodes = walk(picking.view)
-    const pickList = pickNodes.find((n) => n.type === 'list')
-    assert.ok(pickList.items.some((i) => i.title === 'archive'))
+    assert.ok(fileRows(picking.view).some((i) => i.title === 'archive'))
 
     await host.invoke('files', { surface: 'panel', action: 'enterMove', scope, value: { path: 'archive' } })
     const targetView = await host.view('files', scope, { features: ['files'] })
@@ -298,7 +311,7 @@ test('files can be moved into another folder from the panel', { skip: SKIP }, as
     assert.ok(!existsSync(join(root, 'docs', 'note.md')))
 
     const after = await host.view('files', scope, { features: ['files'] })
-    const titles = walk(after.view).find((n) => n.type === 'list')?.items.map((i) => i.title)
+    const titles = fileRows(after.view).map((i) => i.title)
     assert.ok(titles?.includes('note.md'))
     assert.deepEqual(host.violations, [])
   } finally {
@@ -357,7 +370,7 @@ test('an empty folder can be deleted from its page', { skip: SKIP }, async () =>
     assert.ok(deleted.effects.some((e) => e.type === 'refresh'))
     assert.ok(!existsSync(join(root, 'empty')))
     const rootView = await host.view('files', scope, { features: ['files'] })
-    assert.ok(!walk(rootView.view).find((n) => n.type === 'list')?.items.some((i) => i.title === 'empty'))
+    assert.ok(!fileRows(rootView.view).some((i) => i.title === 'empty'))
     assert.deepEqual(host.violations, [])
   } finally {
     rmSync(root, { recursive: true, force: true })

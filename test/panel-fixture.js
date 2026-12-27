@@ -9,8 +9,19 @@ import { ARGS_BYTES, PANEL_BYTES } from '../lib/view.js'
 
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
 export const MODERN = { locale: 'zh-CN', features: ['files'], components: ['emptyState', 'codeBlock', 'gallery'] }
-export const items = (page, type) => page.children.filter((node) => node.type === type).flatMap((node) => node.items ?? [node])
-export const buttons = (page) => items(page, 'actions')
+export const FULL = { ...MODERN, components: [...MODERN.components, 'stack', 'row', 'list', 'collapsible'] }
+
+export function nodes(page, type) {
+  const children = (page.children ?? []).flatMap((node) => nodes(node, type))
+  return page.type === type ? [page, ...children] : children
+}
+
+export const items = (page, type) => nodes(page, type).flatMap((node) => node.items ?? [node])
+// 工具菜单也使用原生列表，只有文件和目录的行才传路径或引用。
+export const buttons = (page) => [
+  ...items(page, 'actions'),
+  ...items(page, 'list').filter((row) => row.action && !row.action.args).map(({ title, action }) => ({ label: title, action })),
+]
 export const button = (page, label) => buttons(page).find((item) => item.label === label)?.action
 export const confirm = (page) => items(page, 'confirm')[0]?.id
 
@@ -58,7 +69,12 @@ export function fixture(t, { caps = MODERN, scope = { sessionId: 'test' }, setup
     return effect
   }
   const click = (label) => tap(button(view(), label))
-  const row = (title) => tap(items(view(), 'list').find((item) => item.title === title)?.action)
+  const row = (title) => {
+    const rows = items(view(), 'list').filter((item) => item.action?.args)
+    const match = rows.find((item) => item.title === title) ?? rows.find((item) =>
+      item.subtitle && item.title + item.subtitle.split('  ')[0] === title)
+    return tap(match?.action)
+  }
   const open = (path) => tap('open', { path })
   return { temp, mkdir, root, cache, put, panel, scope, view, tap, click, row, open }
 }

@@ -8,8 +8,12 @@ dsh plugin --profile web add dsh-go-files
 
 ## Browse and manage files
 
+On clients with collapsible panels, open **Upload and refresh** for the location, file picker and folder refresh. **Up** sits beside the folder name when space allows. Tap a thumbnail or file row for the full filename, size and modification time. Long names can use two lines in the list with the middle shortened to fit.
+
+The preview keeps **Back** and **Refresh** visible. Expand **File actions** to copy a path or text, move a file, or review the name before confirming deletion. Older clients display their actions directly. The app adapts the layout to screen width and text size.
+
 - Folders come first. Browse and move pages each show up to 50 entries, with Previous and Next controls. Thumbnails and file rows share the same page. Long paths use short references scoped to the current page.
-- Text previews show up to 6,000 characters within the client's component limit of 8,000 UTF-16 units for code blocks or 2,000 units for legacy text. Copy text includes up to 8,000 characters. For longer files, Copy preview copies the visible excerpt. The bridge normalizes line endings and removes unsupported controls. Empty content has no copy button. TypeScript opens as code. A `.ts` file with transport stream frames opens as video.
+- Text previews show up to 6,000 characters within the client's component limit of 8,000 UTF-16 units for code blocks or 2,000 units for legacy text. Copy text includes up to 8,000 characters. For longer files, Copy part (Copy preview on older clients) copies the visible excerpt. The bridge normalizes line endings and removes unsupported controls. Empty content has no copy button. TypeScript opens as code. A `.ts` file with transport stream frames opens as video.
 - The picker saves to `artifacts/uploads/<date>/` inside the workspace. Default limits are 4 files per selection, 8 MiB per file and 16 MiB total. Empty files and inconsistent byte counts are rejected. Filenames stay within 100 characters and 255 UTF-8 bytes, reserving space for common extensions and collision suffixes. Browsing never removes upload leftovers. Check ownership before manually removing any old `.upload-*.part` or `.dsh-go-files-*.part` files.
 - Move a file from its detail page. Existing destinations are never overwritten. Deletion needs confirmation and folders must be empty, including hidden entries. Internal symlinks and paths through them are read-only. Links outside the workspace are refused. After an external edit, refresh before acting on the new version. Old controls expire when a different file opens in the same session.
 
